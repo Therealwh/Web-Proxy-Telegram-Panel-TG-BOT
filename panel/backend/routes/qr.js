@@ -11,6 +11,7 @@ const jwt = require('jsonwebtoken');
 const { z } = require('zod');
 const db = require('../db');
 const config = require('../config');
+const { verifyAdminToken } = require('../middleware/auth');
 const { clientLinks } = require('../services/links');
 const { httpError } = require('../middleware/errorHandler');
 const { getAll } = require('./settings');
@@ -34,7 +35,9 @@ router.use((req, res, next) => {
 
     if (!token) return res.status(401).json({ error: 'Требуется авторизация' });
     try {
-        req.admin = jwt.verify(token, config.jwtSecret);
+        // Только админский JWT: miniapp-токен подписан тем же секретом и
+        // не должен открывать QR-роуты (P0 аудита 25.12)
+        req.admin = verifyAdminToken(token);
         next();
     } catch {
         return res.status(401).json({ error: 'Недействительный токен авторизации' });

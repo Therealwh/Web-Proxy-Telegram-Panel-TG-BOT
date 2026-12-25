@@ -13,6 +13,9 @@ const nodes = require('../services/nodes');
 const { getAll } = require('./settings');
 
 const router = express.Router();
+// Публичные шаги автоустановщика узла (одноразовый токен): монтируются в
+// server.js ДО requireAuth/csrfProtection — иначе их блокирует app-level auth
+const publicRouter = express.Router();
 
 const DOMAIN_RE = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
 const URL_RE = /^https?:\/\/[a-z0-9.:-]+$/i;
@@ -33,7 +36,7 @@ function rowToApi(n) {
 // ===========================================================================
 
 /** Параметры установки для скрипта на новом сервере. */
-router.get('/install-params', (req, res) => {
+publicRouter.get('/install-params', (req, res) => {
     const row = db.prepare(
         "SELECT * FROM node_installs WHERE token = ? AND used_at IS NULL AND expires_at > datetime('now')"
     ).get(String(req.query.token || ''));
@@ -47,7 +50,7 @@ router.get('/install-params', (req, res) => {
 });
 
 /** Регистрация узла установочным скриптом (одноразовый токен). */
-router.post('/register', express.json(), async (req, res, next) => {
+publicRouter.post('/register', express.json(), async (req, res, next) => {
     try {
         const token = String(req.body?.install_token || '');
         const apiToken = String(req.body?.api_token || '');
@@ -58,9 +61,9 @@ router.post('/register', express.json(), async (req, res, next) => {
         ).get(token);
         if (!row) throw httpError(404, 'Токен не найден или истёк');
 
-        // IP узла: X-Forwarded-For ставит Caddy перед панелью
-        const xff = String(req.headers['x-forwarded-for'] || '');
-        const nodeIp = (xff.split(',')[0].trim() || req.ip || '').replace(/^::ffff:/, '');
+        // IP узла: req.ip учитывает trust proxy (loopback) и цепочку XFF от
+        // Caddy — сырой заголовок X-Forwarded-For подделывается клиентом (аудит 25.12)
+        const nodeIp = String(req.ip || '').replace(/^::ffff:/, '');
 
         const controlUrl = `http://${nodeIp}:9091`;
         const info = db.prepare(
@@ -218,3 +221,4 @@ router.post('/:id/health', async (req, res, next) => {
 });
 
 module.exports = router;
+module.exports.publicRouter = publicRouter;

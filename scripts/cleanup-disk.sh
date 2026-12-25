@@ -43,7 +43,9 @@ fi
 if [[ -d "$BACKUPS_DIR" ]]; then
     echo "== бэкапы: было $(du -sh "$BACKUPS_DIR" 2>/dev/null | cut -f1) =="
     cd "$BACKUPS_DIR"
-    ls -t | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -rf
+    # Только файлы (ls -p помечает каталоги «/»): иначе каталог full/ с полными
+    # бэкапами мог попасть под ротацию auto/pre-update (аудит 25.12)
+    ls -t -p | grep -v '/$' | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
     echo "== бэкапов осталось: $(ls -1 | wc -l), стало $(du -sh "$BACKUPS_DIR" | cut -f1) =="
 fi
 

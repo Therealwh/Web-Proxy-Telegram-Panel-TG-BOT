@@ -76,7 +76,7 @@ router.post('/full/create', requireAuth, async (req, res, next) => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ secret: config.helperSecret, key: 'full-backup' }),
-            signal: AbortSignal.timeout(150000),
+            signal: AbortSignal.timeout(250000),
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.ok) {
@@ -87,7 +87,7 @@ router.post('/full/create', requireAuth, async (req, res, next) => {
         res.json(data);
     } catch (err) {
         if (err.name === 'AbortError') {
-            return res.status(504).json({ error: 'Хелпер не ответил за 150 секунд' });
+            return res.status(504).json({ error: 'Хелпер не ответил за 250 секунд' });
         }
         logger.error('Полный бэкап: ошибка вызова хелпера', { error: err.message });
         next(err);
@@ -147,16 +147,27 @@ router.post('/restore', requireAuth, (req, res, next) => {
 
         db.pragma('foreign_keys = OFF');
         try {
+            // Старые бэкапы не содержат новых таблиц (bot_users, nodes, ...):
+            // их НЕ очищаем и не пишем — иначе restore старого файла стёр бы
+            // балансы/узлы, которых в нём нет (аудит 25.12)
+            const tables = TABLES.filter((t) => Array.isArray(data[t]));
             db.transaction(() => {
                 // Очищаем в порядке зависимостей (дети → родители)
-                for (const table of [...TABLES].reverse()) {
+                for (const table of [...tables].reverse()) {
                     db.prepare(`DELETE FROM ${table}`).run();
                 }
                 // Вставляем данные
-                for (const table of TABLES) {
+                for (const table of tables) {
                     const rows = data[table];
-                    if (!Array.isArray(rows) || rows.length === 0) continue;
-                    const cols = Object.keys(rows[0]);
+                    if (rows.length === 0) continue;
+                    // Только колонки реальной схемы (allowlist): ключи из тела
+                    // бэкапа не должны попадать в идентификаторы SQL — SQL-инъекция
+                    // идентификаторами (P2 аудита 25.12)
+                    const schemaCols = new Set(
+                        db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
+                    );
+                    const cols = Object.keys(rows[0]).filter((c) => schemaCols.has(c));
+                    if (cols.length === 0) continue;
                     const placeholders = cols.map(() => '?').join(', ');
                     const insert = db.prepare(
                         `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${placeholders})`

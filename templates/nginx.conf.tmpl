@@ -74,6 +74,12 @@ server {
         proxy_set_header X-Forwarded-Proto https;
     }
 
+    # Внутренние эндпоинты (только loopback: install.sh, cron, хелпер) —
+    # снаружи НИКОГДА, даже в один слой защиты (audit 25.12)
+    location ^~ /api/internal/ {
+        return 403;
+    }
+
     # --- API панели ---
     location /api/ {
         proxy_pass http://tggate_panel;

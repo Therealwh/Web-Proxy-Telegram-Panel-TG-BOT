@@ -7,10 +7,16 @@
 
 const db = require('../db');
 
-// Порядок важен: сначала независимые таблицы (для FK при восстановлении)
+// Порядок важен: сначала зависимые таблицы.
+// 25.12: список расширен — раньше терялись bot_users (балансы!), nodes,
+// promo_uses, referral_earnings, qr_scans, refresh_tokens (аудит).
+// Восстановление старых бэкапов (без этих таблиц) их НЕ трогает — см. backup.js.
 const TABLES = [
-    'ticket_messages', 'tickets', 'payments', 'referral_pending', 'clients',
-    'api_keys', 'webhooks', 'promo_codes', 'tariffs', 'admins', 'settings',
+    'ticket_messages', 'tickets',
+    'promo_uses', 'qr_scans', 'referral_earnings', 'referral_pending',
+    'payments', 'refresh_tokens', 'clients', 'nodes',
+    'api_keys', 'webhooks', 'promo_codes', 'tariffs', 'admins',
+    'bot_users', 'settings',
 ];
 
 /** Полный дамп базы в переносимом JSON-формате. */

@@ -9,9 +9,9 @@
 #
 # ПРАВИЛО: root никогда не пишет в /var/lib/tggate/tggate.db*.
 
-# Ротация бэкапов: оставляем 5 свежих
+# Ротация бэкапов: оставляем 5 свежих ФАЙЛОВ (каталог full/ — отдельно)
 cd /var/backups/tggate || exit 0
-ls -t | tail -n +6 | xargs -r rm -rf
+ls -t -p | grep -v '/$' | tail -n +6 | xargs -r rm -f
 
 # Старые директории pre-update (кроме 2 свежих)
 ls -dt pre-update-* 2>/dev/null | tail -n +3 | xargs -r rm -rf

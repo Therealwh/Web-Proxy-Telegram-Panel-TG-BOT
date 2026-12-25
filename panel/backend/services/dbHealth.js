@@ -56,7 +56,28 @@ function verifyBackupFile(filePath) {
         const { ok, issues } = checkDatabase(database);
         return { ok, file: filePath, issues };
     } catch (e) {
-        return { ok: false, file: filePath, error: e.message };
+        // WAL-заголовок без -shm (старые копии WAL-режимных бэкапов) readonly
+        // не открыть: SQLITE_CANTOPEN → раньше был ежедневный ложный алерт
+        // «Свежий автобэкап повреждён» (аудит 25.12). Проверяем через rw-копию
+        // во временном каталоге — recovery создаст shm на копии, оригинал не трогаем.
+        let tmpDir = null;
+        try {
+            const os = require('os');
+            tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tggate-verify-'));
+            const tmpFile = path.join(tmpDir, 'check.db');
+            fs.copyFileSync(filePath, tmpFile);
+            const copy = new Database(tmpFile);
+            try {
+                const { ok, issues } = checkDatabase(copy);
+                return { ok, file: filePath, issues };
+            } finally {
+                try { copy.close(); } catch { /* уже закрыт */ }
+            }
+        } catch {
+            return { ok: false, file: filePath, error: e.message };
+        } finally {
+            if (tmpDir) { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ } }
+        }
     } finally {
         try { database?.close(); } catch { /* уже закрыт */ }
     }
@@ -182,7 +203,7 @@ function canaryTick() {
     // чекпоинтит данные из WAL в главный файл, новый процесс создаёт
     // WAL/SHM заново. Если файлы пропадают снова — на сервере работает
     // удаляющий процесс: ausearch -k tggate-db -i (auditd).
-    if (!fs.existsSync(config.dbPath + '-wal')) {
+    if (!fs.existsSync(config.dbPath + '-wal') || !fs.existsSync(config.dbPath + '-shm')) {
         const now = Date.now();
         if (walHealedThisBoot >= 3 || (walHealAt && now - walHealAt < 60 * 60 * 1000)) {
             logger.error('Канарка: WAL-файл БД отсутствует на диске; авто-перезапуски приостановлены — ищите удаляющий процесс: ausearch -k tggate-db -i');
@@ -199,10 +220,10 @@ function canaryTick() {
         }
         return;
     }
+    let ro = null;
     try {
-        const ro = new Database(config.dbPath, { readonly: true, fileMustExist: true });
+        ro = new Database(config.dbPath, { readonly: true, fileMustExist: true });
         const issues = ro.pragma('quick_check').map((r) => String(Object.values(r)[0]));
-        ro.close();
         const ok = issues.length === 1 && issues[0] === 'ok';
         if (ok) {
             if (canaryAlerted) {
@@ -221,6 +242,10 @@ function canaryTick() {
         }
     } catch (e) {
         logger.warn('Канарка: проверка не удалась', { error: e.message });
+    } finally {
+        // Закрываем ВСЕГДА: при исключении quick_check без finally
+        // утекал бы fd каждые 15 минут (аудит 25.12)
+        try { ro?.close(); } catch { /* уже закрыт */ }
     }
 }
 

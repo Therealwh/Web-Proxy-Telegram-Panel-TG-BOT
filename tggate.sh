@@ -241,10 +241,17 @@ do_backup() {
     local ts dest
     ts="$(date +%Y%m%d-%H%M%S)"
     dest="${BACKUP_DIR}/manual-${ts}"
+    umask 077   # в архиве секреты (install.env, .env) — не читаемо чужими
     mkdir -p "${dest}"
     cp -a "${CONFIG_DIR}" "${dest}/etc-tggate"
     cp -a "${DATA_DIR}" "${dest}/data"
-    cp -a "${DATA_DIR}/tggate.db" "${dest}/tggate.db" 2>/dev/null || true
+    # Снимок БД — ТОЛЬКО консистентный .backup readonly-соединением; stale
+    # WAL/SHM из архива убираем (replay старых фреймов поверх БД — порча, аудит 25.12)
+    rm -f "${dest}/data/tggate.db" "${dest}/data/tggate.db-wal" "${dest}/data/tggate.db-shm"
+    if command -v sqlite3 >/dev/null 2>&1; then
+        sqlite3 -cmd ".timeout 10000" "file:${DATA_DIR}/tggate.db?mode=ro" ".backup '${dest}/tggate.db'" 2>/dev/null || true
+    fi
+    [[ -f "${dest}/tggate.db" ]] || cp -a "${DATA_DIR}/tggate.db" "${dest}/tggate.db" 2>/dev/null || true
     tar -czf "${BACKUP_DIR}/manual-${ts}.tar.gz" -C "${BACKUP_DIR}" "manual-${ts}"
     rm -rf "${dest}"
     ok "$(tr bk_ok "${BACKUP_DIR}/manual-${ts}.tar.gz")"
@@ -264,6 +271,13 @@ do_restore() {
     local dir="/tmp/$(tar -tzf "${BACKUP_DIR}/${fname}" | head -n1 | cut -d/ -f1)"
     cp -a "${dir}/etc-tggate/." "${CONFIG_DIR}/"
     cp -a "${dir}/data/." "${DATA_DIR}/"
+    # Если в архиве есть консистентный снимок БД — берём его, а stale WAL/SHM
+    # из data/ удаляем: replay старых фреймов портит восстановленную БД (аудит 25.12)
+    if [[ -f "${dir}/tggate.db" ]]; then
+        cp -a "${dir}/tggate.db" "${DATA_DIR}/tggate.db"
+    fi
+    rm -f "${DATA_DIR}/tggate.db-wal" "${DATA_DIR}/tggate.db-shm"
+    chown -R tggate:tggate "${DATA_DIR}" 2>/dev/null || true
     rm -rf "${dir}"
     systemctl start tggate-panel
     ok "$(tr rs_done)"

@@ -20,6 +20,10 @@ read -rp "Вы уверены? Все данные будут удалены! [y
 
 read -rp "Создать финальный бэкап перед удалением? [Y/n]: " backup_ans
 if [[ "${backup_ans,,}" != "n" ]]; then
+    # Сначала останавливаем панель: tar живой БД/WAL — рваный снимок (аудит 25.12)
+    systemctl stop tggate-panel telemt 2>/dev/null || true
+    sleep 1
+    umask 077   # в архиве секреты (install.env, .env)
     mkdir -p /var/backups/tggate
     tar -czf "/var/backups/tggate/final-backup-$(date +%Y%m%d-%H%M%S).tar.gz" \
         -C / etc/tggate var/lib/tggate 2>/dev/null || true

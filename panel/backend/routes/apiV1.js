@@ -173,6 +173,7 @@ router.delete('/clients/:id', requireApiKey('write'), async (req, res, next) => 
             db.prepare('DELETE FROM ticket_messages WHERE ticket_id IN (SELECT id FROM tickets WHERE client_id = ?)').run(id);
             db.prepare('DELETE FROM tickets WHERE client_id = ?').run(id);
             db.prepare('DELETE FROM qr_scans WHERE client_id = ?').run(id);
+            db.prepare('UPDATE clients SET referrer_id = NULL WHERE referrer_id = ?').run(id);
             db.prepare('DELETE FROM clients WHERE id = ?').run(id);
         })(client.id);
         res.json({ ok: true });
@@ -281,13 +282,17 @@ router.get('/tariffs', requireApiKey('read'), (req, res) => {
 });
 
 // --- Регистрация вебхука (full) ---
-router.post('/webhooks', requireApiKey('full'), (req, res, next) => {
+router.post('/webhooks', requireApiKey('full'), async (req, res, next) => {
     try {
         const schema = z.object({
             event: z.enum(['client.created', 'client.expired', 'client.blocked', 'payment.success', 'quota.exceeded']),
             url: z.string().url('Некорректный URL'),
         });
         const { event, url } = schema.parse(req.body);
+        // SSRF-защита (аудит 25.12): ключ full не должен давать доступ к
+        // внутренней сети через доставку вебхуков
+        try { await require('../utils/urlSafety').assertPublicWebhookUrl(url); }
+        catch (e) { throw httpError(400, e.message); }
         const crypto = require('crypto');
         const secret = crypto.randomBytes(24).toString('hex');
         const result = db.prepare('INSERT INTO webhooks (event, url, secret) VALUES (?, ?, ?)')

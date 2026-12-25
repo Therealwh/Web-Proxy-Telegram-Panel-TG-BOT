@@ -88,15 +88,22 @@ async function completePayment(paymentId) {
                 'info', payment.telegram_id);
 
             const bot = require('../services/bot');
+            const fmt = (d) => new Date(d).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) + ' МСК';
             if (payment.telegram_id && bot.isRunning()) {
-                const fmt = (d) => new Date(d).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) + ' МСК';
                 const modeText = mode === 'web' ? '\n🔌 Протоколы: только Web Proxy'
                     : mode === 'mtproto' ? '\n🔌 Протоколы: только MTProto'
                     : mode === 'both' ? '\n🔌 Протоколы: Web Proxy + MTProto' : '';
-                await bot.sendMessageTo(
-                    payment.telegram_id,
-                    `✅ <b>Продление оплачено!</b>\n\n📦 ${client.username} — до <b>${fmt(newExpiry)}</b>${modeText}`
-                );
+                // Уведомление клиента — НЕ критично: 403 «bot was blocked» не
+                // должен превращать успешное продление в исключение (иначе
+                // мини-апп возвращал баланс при уже продлённом сроке — P1 25.12)
+                try {
+                    await bot.sendMessageTo(
+                        payment.telegram_id,
+                        `✅ <b>Продление оплачено!</b>\n\n📦 ${client.username} — до <b>${fmt(newExpiry)}</b>${modeText}`
+                    );
+                } catch (e) {
+                    logger.warn('Продление: не удалось уведомить клиента', { paymentId, error: e.message });
+                }
             }
             try {
                 const { notifyAdmin } = require('../services/notifier');

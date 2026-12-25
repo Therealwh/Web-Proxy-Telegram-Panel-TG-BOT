@@ -412,6 +412,8 @@ router.delete('/:id', async (req, res, next) => {
             db.prepare('DELETE FROM ticket_messages WHERE ticket_id IN (SELECT id FROM tickets WHERE client_id = ?)').run(id);
             db.prepare('DELETE FROM tickets WHERE client_id = ?').run(id);
             db.prepare('DELETE FROM qr_scans WHERE client_id = ?').run(id);
+            // клиенты, которых пригласил удаляемый, остаются без реферера (FK без SET NULL)
+            db.prepare('UPDATE clients SET referrer_id = NULL WHERE referrer_id = ?').run(id);
             db.prepare('DELETE FROM clients WHERE id = ?').run(id);
         })(row.id);
 

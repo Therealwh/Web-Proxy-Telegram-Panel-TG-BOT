@@ -12,6 +12,7 @@ const { z } = require('zod');
 const db = require('../db');
 const { httpError } = require('../middleware/errorHandler');
 const { deliverTo } = require('../services/webhooks');
+const { assertPublicWebhookUrl } = require('../utils/urlSafety');
 
 const router = express.Router();
 
@@ -38,13 +39,16 @@ router.get('/', (req, res) => {
 });
 
 // --- Создать подписку ---
-router.post('/', (req, res, next) => {
+router.post('/', async (req, res, next) => {
     try {
         const schema = z.object({
             event: z.enum(EVENTS),
             url: z.string().url('Некорректный URL').max(500),
         });
         const data = schema.parse(req.body);
+        // SSRF-защита (аудит 25.12): только публичные http(s)-адреса
+        try { await assertPublicWebhookUrl(data.url); }
+        catch (e) { throw httpError(400, e.message); }
 
         const secret = 'whsec_' + crypto.randomBytes(24).toString('hex');
         const result = db.prepare(
@@ -58,7 +62,7 @@ router.post('/', (req, res, next) => {
 });
 
 // --- Обновить (адрес или включение/выключение) ---
-router.patch('/:id', (req, res, next) => {
+router.patch('/:id', async (req, res, next) => {
     try {
         const schema = z.object({
             url: z.string().url('Некорректный URL').max(500).optional(),
@@ -67,6 +71,11 @@ router.patch('/:id', (req, res, next) => {
         const data = schema.parse(req.body);
         if (data.url === undefined && data.enabled === undefined) {
             throw httpError(400, 'Нечего обновлять');
+        }
+        if (data.url !== undefined) {
+            // SSRF-защита (аудит 25.12) — как при создании
+            try { await assertPublicWebhookUrl(data.url); }
+            catch (e) { throw httpError(400, e.message); }
         }
         const sets = [];
         const vals = [];

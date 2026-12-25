@@ -6,8 +6,7 @@
  */
 
 const { WebSocketServer } = require('ws');
-const jwt = require('jsonwebtoken');
-const config = require('../config');
+const { verifyAdminToken } = require('../middleware/auth');
 const logger = require('../utils/logger');
 
 /** @type {Set<import('ws').WebSocket>} */
@@ -21,11 +20,13 @@ function init(server) {
     const wss = new WebSocketServer({ server, path: '/ws' });
 
     wss.on('connection', (ws, req) => {
-        // Авторизация: токен в query (?token=...) — браузерный WS не шлёт заголовки
+        // Авторизация: токен в query (?token=...) — браузерный WS не шлёт заголовки.
+        // Только АДМИНСКИЙ токен (verifyAdminToken): miniapp-токен подписан тем же
+        // секретом и раньше пускал любого клиента бота в live-логи (P1 аудита 25.12).
         const url = new URL(req.url, 'http://localhost');
         const token = url.searchParams.get('token');
         try {
-            jwt.verify(token || '', config.jwtSecret);
+            verifyAdminToken(token || '');
         } catch {
             ws.close(4001, 'Требуется авторизация');
             return;

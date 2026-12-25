@@ -212,6 +212,7 @@ async function cleanupTestClients() {
         ).run(id);
         db.prepare('DELETE FROM tickets WHERE client_id = ?').run(id);
         db.prepare('DELETE FROM qr_scans WHERE client_id = ?').run(id);
+        db.prepare('UPDATE clients SET referrer_id = NULL WHERE referrer_id = ?').run(id);
         db.prepare('DELETE FROM clients WHERE id = ?').run(id);
     });
     for (const client of rows) {
@@ -378,7 +379,8 @@ async function backupToTelegram() {
     if (!settings.tg_bot_token || !settings.tg_admin_chat_id) {
         throw new Error('Не настроены Токен бота и Chat ID администратора (Настройки → Уведомления)');
     }
-    db.pragma('wal_checkpoint(TRUNCATE)');
+    // TRUNCATE-чекпоинт убран (аудит 25.12): buildDump читает живую БД in-process,
+    // глобальная блокировка записи на время экспорта не нужна
     // Тот же переносимый JSON-формат, что и «Скачать бэкап» в панели:
     // восстановление в один клик через «Восстановить из файла»
     const { buildDump } = require('./backupExport');
@@ -406,8 +408,11 @@ async function autoBackup() {
     try {
         fs.mkdirSync(config.backupDir, { recursive: true });
         const dest = path.join(config.backupDir, `auto-${new Date().toISOString().slice(0, 10)}.db`);
-        db.pragma('wal_checkpoint(TRUNCATE)');
-        fs.copyFileSync(config.dbPath, dest);
+        // Синхронный консистентный снапшот (VACUUM INTO) вместо TRUNCATE+copy:
+        // самодостаточный файл в rollback-режиме, проходит readonly-верификацию;
+        // гонки с WAL и неполных копий нет (аудит 25.12)
+        try { fs.rmSync(dest, { force: true }); } catch { /* файла нет */ }
+        db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
 
         // Ротация: удаляем бэкапы старше N дней
         const keepDays = settings.backup_keep_days || 14;

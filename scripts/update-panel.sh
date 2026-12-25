@@ -24,10 +24,12 @@ if [[ "${TGGATE_UPDATE_REEXEC:-0}" != "1" ]]; then
 fi
 # __TGGATE_BODY__
 
-# ВАЖНО: set -euo pipefail объявлен ПОСЛЕ маркера — иначе перезапуск через exec
+# ВАЖНО: set -Eeuo pipefail объявлен ПОСЛЕ маркера — иначе перезапуск через exec
 # потерял бы его, а вместе с ним и trap отката: при ошибке панель осталась бы
 # в промежуточном состоянии молча, без отката.
-set -euo pipefail
+# -E: ERR-trap наследуется функциями (аудит 25.12: ошибка внутри функции
+#     раньше завершала скрипт без rollback).
+set -Eeuo pipefail
 
 # Защита от двойного запуска: flock держится, пока скрипт жив;
 # при смерти процесса блокировка снимается сама
@@ -77,6 +79,9 @@ log_history() {
     printf '{"component":"%s","status":"%s","log":"%s","at":"%s"}\n' \
         "${component//\"/\\\"}" "${status//\"/\\\"}" "${safe_log}" \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${DATA_DIR}/update-history-spool.jsonl" 2>/dev/null || true
+    # Spool пишется от root — возвращаем владельца панели, чтобы drain мог
+    # переписать файл при частичном разборе (аудит 25.12)
+    chown tggate:tggate "${DATA_DIR}/update-history-spool.jsonl" 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------------------
@@ -93,8 +98,13 @@ rollback() {
     # восстановленный файл — механизм порчи (инцидент 19.11: short read,
     # never used pages). Секрет хелпера/бота — в БД, рестарт безопасен.
     systemctl stop tggate-panel 2>/dev/null || true
-    cp -a "${BACKUP_PATH}/tggate.db" "${DATA_DIR}/tggate.db" 2>/dev/null || true
-    rm -f "${DATA_DIR}/tggate.db-wal" "${DATA_DIR}/tggate.db-shm" 2>/dev/null || true
+    sleep 1
+    if systemctl is-active --quiet tggate-panel 2>/dev/null; then
+        echo "[update] ОТКАТ: панель не остановилась — файл БД не трогаю!" >&2
+    else
+        cp -a "${BACKUP_PATH}/tggate.db" "${DATA_DIR}/tggate.db" 2>/dev/null || true
+        rm -f "${DATA_DIR}/tggate.db-wal" "${DATA_DIR}/tggate.db-shm" 2>/dev/null || true
+    fi
     cp -a "${BACKUP_PATH}/etc-tggate/." "${CONFIG_DIR}/" 2>/dev/null || true
     [[ -f "${BACKUP_PATH}/VERSION" ]] && cp -a "${BACKUP_PATH}/VERSION" "${INSTALL_DIR}/VERSION"
     chown -R tggate:tggate "${DATA_DIR}" 2>/dev/null || true
@@ -104,7 +114,7 @@ rollback() {
     echo "[update] Откат выполнен, панель перезапущена." >&2
     exit 1
 }
-trap rollback ERR
+trap rollback ERR TERM INT
 
 # ---------------------------------------------------------------------------
 # 1. Ротация старых бэкапов (иначе диск забивается: каждый бэкап — вся панель)
@@ -339,12 +349,27 @@ set_status 5 6 "Перезапуск панели..." running
 # Владелец базы: любые sqlite3-записи от root ломают доступ панели
 chown tggate:tggate "${DB_PATH}" "${DB_PATH}-wal" "${DB_PATH}-shm" 2>/dev/null || true
 
-log_history "panel" "success" "обновлено до ${NEW_VERSION} (бэкап: ${BACKUP_PATH})"
-
 info "Готово! Перезапускаю панель..."
 systemctl restart tggate-panel
+
+# Health-check (аудит 25.12): панель должна ответить за 60 с, иначе trap ERR →
+# rollback на предыдущую версию (раньше краш-луп новой версии молча оставлял
+# панель лежать до ручного вмешательства)
+PANEL_PORT="$(grep -oP '^PORT=\K[0-9]+' "${INSTALL_DIR}/panel/backend/.env" 2>/dev/null || true)"
+PANEL_PORT="${PANEL_PORT:-3000}"
+healthy=0
+for i in $(seq 1 30); do
+    sleep 2
+    if curl -fsS -m 2 "http://127.0.0.1:${PANEL_PORT}/api/health" >/dev/null 2>&1; then healthy=1; break; fi
+done
+if [ "${healthy}" != "1" ]; then
+    echo "[update] Панель не ответила на health-check за 60 с — откатываюсь" >&2
+    false
+fi
+
 # Успех пишем ДО рестарта хелпера: скрипт запущен хелпером, и рестарт хелпера
 # убьёт этот скрипт (cgroup) — запись после него просто не выполнится
+log_history "panel" "success" "обновлено до ${NEW_VERSION} (бэкап: ${BACKUP_PATH})"
 set_status 6 6 "Обновлено до ${NEW_VERSION}" success
 # Helper code (helper.js) is updated with the repo - restart it too
 systemctl restart tggate-helper 2>/dev/null || true

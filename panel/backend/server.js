@@ -140,7 +140,7 @@ app.use('/api/internal', internalRouter);
 
 // Бэкап-роут (restore смонтирован выше с увеличенным лимитом)
 const backupRouter = require('./routes/backup');
-app.use('/api/backup', backupRouter);
+app.use('/api/backup', csrfProtection, audit(db), backupRouter);
 
 // Анонимный счётчик установок: install.sh пингует при завершении установки.
 // Никаких персональных данных — только версия панели и ОС; IP и так виден
@@ -204,19 +204,23 @@ app.use('/api/api-keys', requireAuth, csrfProtection, audit(db), apiKeysModule.r
 app.use('/api/updates', requireAuth, csrfProtection, audit(db), updatesRouter);
 app.use('/api/zapret2', requireAuth, csrfProtection, audit(db), zapret2Router.router);
 app.use('/api/geo', requireAuth, geoRouter);
-app.use('/api/engine', requireAuth, require('./routes/engineTuning'));
+app.use('/api/engine', requireAuth, csrfProtection, audit(db), require('./routes/engineTuning'));
 app.use('/api/referral', requireAuth, require('./routes/referral'));
-// Мульти-сервер: узлы (локации)
-app.use('/api/nodes', requireAuth, csrfProtection, audit(db), require('./routes/nodes'));
+// Мульти-сервер: узлы (локации). Публичные шаги автоустановщика узла
+// (install-params/register — одноразовый токен) монтируются ДО requireAuth
+// и csrf: раньше install-скрипт получал 401/403 и установка узлов была сломана
+const nodesRouter = require('./routes/nodes');
+app.use('/api/nodes', nodesRouter.publicRouter);
+app.use('/api/nodes', requireAuth, csrfProtection, audit(db), nodesRouter);
 app.use('/api/events', requireAuth, require('./routes/events'));
-app.use('/api/tickets', requireAuth, require('./routes/tickets'));
+app.use('/api/tickets', requireAuth, csrfProtection, audit(db), require('./routes/tickets'));
 // Мини-апп: авторизация Telegram initData внутри роутера (POST /auth публичный)
 app.use('/api/miniapp', require('./routes/miniapp'));
 app.use('/api/webhooks', requireAuth, csrfProtection, audit(db), webhooksModule.router);
 app.use('/api/audit', requireAuth, auditRouter);
 app.use('/api/onboarding', requireAuth, onboardingRouter);
 app.use('/api/diagnostics', requireAuth, diagnosticsRouter);
-app.use('/api/blocklist', requireAuth, blocklistRouter);
+app.use('/api/blocklist', requireAuth, csrfProtection, audit(db), blocklistRouter);
 
 // Лидерборд игры на сайте-заглушке — публичный и без авторизации:
 // посетитель заглушки не должен быть администратором панели.
@@ -278,6 +282,14 @@ app.use(errorHandler);
 // Запуск
 // ---------------------------------------------------------------------------
 wsHub.init(server);
+
+// Платежи, застрявшие в 'issuing' после крэша/рестарта между захватом и
+// завершением выдачи, возвращаем в 'pending' — иначе они навсегда 409
+// «выдача выполняется» (P1 аудита 25.12). Повторная выдача идемпотентна.
+try {
+    const stuck = db.prepare("UPDATE payments SET status = 'pending' WHERE status = 'issuing'").run();
+    if (stuck.changes > 0) logger.warn('Возвращено в очередь платежей после рестарта', { count: stuck.changes });
+} catch (e) { logger.warn('Сброс застрявших issuing не удался', { error: e.message }); }
 
 // Пуш системной статистики в WebSocket каждую секунду
 const { getServerLoad } = require('./services/stats');

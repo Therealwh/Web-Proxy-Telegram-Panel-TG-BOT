@@ -1,3 +1,15 @@
+## [1.17.18] — 2026-12-25 (релиз панели v1.47.5)
+
+### Исправлено (итоги полного аудита 25.12 — P0/P1/P2)
+- **P0: miniapp-токен больше не пускает в админку.** `requireAuth`, `/ws` и QR-роуты принимали любой JWT, подписанный общим `jwtSecret` — клиент бота через `/api/miniapp/auth` получал полный админ-доступ. Введён `verifyAdminToken`: админские токены получают `scope:'admin'`, miniapp-токены отклоняются везде. +7 регрессионных тестов.
+- **P1: продление платежа** — уведомление клиента в Telegram больше не роняет успешное продление (403 «bot blocked» не возвращал баланс в мини-аппе при уже продлённом сроке); застрявшие `issuing` возвращаются в `pending` при старте панели.
+- **P1: FK `clients.referrer_id`** — удаление клиента-реферера больше не падает FOREIGN KEY (referrer_id обнуляется во всех трёх каскадах удаления).
+- **P1: автобэкап** — `VACUUM INTO` вместо TRUNCATE+copy (консистентный снимок); верификация старых WAL-копий через временную rw-копию (конец ложным алертам «Свежий автобэкап повреждён»); канарка закрывает соединение через finally и лечит пропажу `-shm`.
+- **P1: helper.js** — импортирован `execFileSync` (systemd-run снова работает — обновления не убиваются таймаутом cgroup); ключи `cron` и `zapret2-status` снова доступны (виртуальные ключи без файла-скрипта).
+- **P1: JSON/Telegram-бэкап** — добавлены недостающие таблицы: bot_users (балансы), nodes, promo_uses, referral_earnings, qr_scans, refresh_tokens. Восстановление старого бэкапа новые таблицы НЕ стирает.
+- **P1: `sudo TGGATE` backup/restore** — консистентный readonly-снимок БД, без stale WAL/SHM; restore: stop → снимок → rm wal/shm → chown → start; архив с секретами 0600.
+- **P2**: restore — allowlist колонок по схеме + csrf/audit на `/api/backup`; errorHandler не логирует `req.body`; nginx: `/api/internal` → 403; публичные роуты узлов (`install-params`/`register`) до requireAuth/csrf; SSRF-валидация URL вебхуков; ротация бэкапов не трогает каталог `full/`; update-panel.sh: `set -E`, trap TERM/INT, проверка остановки панели при откате, health-check после рестарта с откатом, chown spool; uninstall.sh: стоп панели до финального бэкапа; аудит на tickets/blocklist/engine; `/api/backup/full/create` ждёт хелпер 250 с.
+
 ## [1.17.17] — 2026-12-25 (релиз панели v1.47.4)
 
 ### Исправлено

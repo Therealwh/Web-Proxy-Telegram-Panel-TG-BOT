@@ -15,7 +15,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 
 const PORT = Number(process.env.HELPER_PORT || 9443);
 const SCRIPTS_DIR = '/opt/tggate/scripts';
@@ -120,7 +120,11 @@ const server = http.createServer((req, res) => {
         }
 
         const script = SCRIPTS[parsed.key];
-        if (!script || !fs.existsSync(script)) {
+        // cron и zapret2-status — «виртуальные» ключи без файла-скрипта:
+        // раньше проверка existsSync ниже отбивала их 404 до своих веток
+        // (аудит 25.12: cron-автообновления молча не работали)
+        const virtualKey = parsed.key === 'cron' || parsed.key === 'zapret2-status';
+        if (!virtualKey && (!script || !fs.existsSync(script))) {
             res.statusCode = 404;
             return res.end(JSON.stringify({ ok: false, error: 'script not found' }));
         }

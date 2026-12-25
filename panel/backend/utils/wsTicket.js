@@ -36,7 +36,7 @@ function verifyTicket(ticket) {
     if (typeof ticket !== 'string' || ticket.length === 0 || ticket.length > 1024) return null;
     let payload;
     try {
-        payload = jwt.verify(ticket, config.jwtSecret);
+        payload = jwt.verify(ticket, config.jwtSecret, { algorithms: ['HS256'] });
     } catch {
         return null;
     }

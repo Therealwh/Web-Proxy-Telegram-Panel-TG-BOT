@@ -46,7 +46,7 @@ const hashToken = (token) => crypto.createHash('sha256').update(token).digest('h
  */
 function issueTokens(admin) {
     const accessToken = jwt.sign(
-        { sub: admin.id, login: admin.login },
+        { sub: admin.id, login: admin.login, scope: 'admin' },
         config.jwtSecret,
         { expiresIn: config.jwtAccessTtl }
     );
