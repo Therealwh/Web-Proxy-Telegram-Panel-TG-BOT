@@ -19,8 +19,11 @@ const router = express.Router();
 
 // Каталог полных бэкапов (создаётся root-скриптом full-backup.sh)
 const FULL_DIR = '/var/backups/tggate/full';
-// Строгий шаблон имени: защита от path traversal
-const FULL_NAME_RE = /^full-\d{4}-\d{2}-\d{2}-\d{6}\.tar\.gz$/;
+// Строгий шаблон имени: защита от path traversal.
+// full-backup.sh именует файлы full-YYYY-MM-DD-HHMMSS-<наносекунды>.tar.gz
+// (суффикс из date +%s%N) — без него список в панели был пуст, а скачивание
+// отбивалось 400 (баг с v1.44.0 по v1.47.3). Старый формат без суффикса тоже принимаем.
+const FULL_NAME_RE = /^full-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{1,12})?\.tar\.gz$/;
 
 /**
  * Список полных бэкапов из /var/backups/tggate/full (+ метаданные из .json).
