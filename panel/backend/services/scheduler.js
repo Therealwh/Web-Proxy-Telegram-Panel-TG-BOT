@@ -511,17 +511,25 @@ function checkQuotaReset() {
 
 
 /**
- * Автоотмена ручных платежей без чека: клиент нажал «✅ Я оплатил»,
- * но за 24 часа не прислал скрин/PDF — заказ отменяется, клиент получает
- * одно уведомление. Админ спама не получает, «Платежи к подтверждению»
- * панель не засоряют.
+ * Автоотмена неоплаченных/безчековых платежей через 24 часа:
+ *  - клиент нажал «✅ Я оплатил», но за 24 часа не прислал скрин/PDF → отмена
+ *    (срок считается от paid_marked_at);
+ *  - клиент вообще не нажимал «Я оплатил» и не прислал чек → тоже отмена
+ *    через 24 часа от created_at (раньше такие заказы висели в «Платежи к
+ *    подтверждению» вечно — 25.12).
+ * Платежи с чеком (receipt_file_id) не трогаем — их решение за админом.
+ * CryptoBot-инвойс живёт 1 час (expires_in 3600), так что 24 ч — с запасом.
  */
 function cancelNoReceiptPayments() {
     const rows = db.prepare(
         `SELECT * FROM payments
-         WHERE status = 'pending' AND provider = 'manual'
-           AND paid_marked_at IS NOT NULL AND receipt_file_id IS NULL
-           AND paid_marked_at <= datetime('now', '-24 hours')`
+         WHERE status = 'pending'
+           AND receipt_file_id IS NULL
+           AND COALESCE(provider, 'manual') != 'balance'
+           AND (
+                (paid_marked_at IS NOT NULL AND paid_marked_at <= datetime('now', '-24 hours'))
+             OR (paid_marked_at IS NULL AND created_at <= datetime('now', '-24 hours'))
+           )`
     ).all();
     for (const p of rows) {
         // Атомарный claim: повторный прогон и гонка с решением админа не задвоят
@@ -529,8 +537,8 @@ function cancelNoReceiptPayments() {
             "UPDATE payments SET status = 'cancelled' WHERE id = ? AND status = 'pending'"
         ).run(p.id);
         if (claim.changes === 0) continue;
-        logger.info('Платёж отменён автоматически — чек не пришёл за 24 ч', { paymentId: p.id, telegramId: p.telegram_id });
-        eventLog.logEvent('cancelled', '⏰ Заказ отменён — чек не пришёл за 24 ч',
+        logger.info('Платёж отменён автоматически — не оплачен/чек не пришёл за 24 ч', { paymentId: p.id, telegramId: p.telegram_id, marked: !!p.paid_marked_at });
+        eventLog.logEvent('cancelled', '⏰ Заказ отменён — не оплачен/чек не пришёл за 24 ч',
             `#${p.id} · ${p.amount} ${p.currency} · tg${p.telegram_id ?? '—'}`, 'info', p.telegram_id);
         // Клиенту — одно уведомление (после успешного claim повторов не будет)
         // и живая карточка заказа → «срок вышел»
@@ -542,8 +550,11 @@ function cancelNoReceiptPayments() {
                 const token = botSettings.bot_token || getAll().tg_bot_token;
                 if (token) {
                     notifier.sendMessage(token, p.telegram_id,
-                        '⏰ <b>Срок оплаты вышел</b> — чек не был отправлен за 24 часа, заказ отменён.\n\n' +
-                        'Создайте заказ заново и пришлите чек — доступ откроют после проверки.'
+                        p.paid_marked_at
+                            ? '⏰ <b>Срок оплаты вышел</b> — чек не был отправлен за 24 часа, заказ отменён.\n\n' +
+                              'Создайте заказ заново и пришлите чек — доступ откроют после проверки.'
+                            : '⏰ <b>Срок оплаты вышел</b> — заказ не был оплачен за 24 часа и отменён.\n\n' +
+                              'Создайте заказ заново, если ещё нужно.'
                     ).catch(() => {});
                 }
             } catch (e) {

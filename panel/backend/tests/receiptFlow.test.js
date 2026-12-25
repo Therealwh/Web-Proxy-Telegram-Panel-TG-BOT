@@ -97,7 +97,9 @@ describe('«Я оплатил» без чека — админ не уведом
 describe('автоотмена платежей без чека (24 ч)', () => {
     test('в планировщике есть cancelNoReceiptPayments', () => {
         const b = block(SCHED, 'function cancelNoReceiptPayments', '/** Синхронизация лимитов');
-        assert.match(b, /provider = 'manual'/, 'касается только ручных платежей');
+        assert.match(b, /COALESCE\(provider, 'manual'\) != 'balance'/, 'касается всех провайдеров кроме balance');
+        assert.match(b, /paid_marked_at IS NOT NULL AND paid_marked_at <= datetime\('now', '-24 hours'\)/, 'срок от «Я оплатил»');
+        assert.match(b, /paid_marked_at IS NULL AND created_at <= datetime\('now', '-24 hours'\)/, 'срок от создания для неотмеченных');
         assert.match(b, /receipt_file_id IS NULL/, 'платежи с чеком отменять нельзя');
         assert.match(b, /'-24 hours'/, 'срок должен быть 24 часа');
         assert.match(b, /status = 'cancelled' WHERE id = \? AND status = 'pending'/, 'отмена без атомарного claim — риск задвоения');
