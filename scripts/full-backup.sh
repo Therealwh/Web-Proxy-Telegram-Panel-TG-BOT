@@ -112,6 +112,9 @@ for attempt in 1 2 3; do
     sleep 3
 done
 rm -f "${DB_SNAP}-wal" "${DB_SNAP}-shm" 2>/dev/null || true
+# root-sqlite3 readonly на WAL-БД при отсутствии -shm/-wal создаёт их root-owned —
+# возвращаем владельца панели (иначе следующий старт tggate упадёт, инцидент 26.12)
+chown tggate:tggate "${DB_SRC}" "${DB_SRC}-wal" "${DB_SRC}-shm" 2>/dev/null || true
 if [ "${SNAP_OK}" = "0" ]; then
     rm -rf "${SNAP_DIR}" "${LIST}" "${ARGS}"
     echo '{"ok":false,"error":"db snapshot failed"}'

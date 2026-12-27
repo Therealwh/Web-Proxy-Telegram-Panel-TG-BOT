@@ -1,3 +1,11 @@
+## [1.17.20] — 2026-12-27 (релиз панели v1.47.7)
+
+### Исправлено (инцидент 26.12: краш-луп после обновления из-за root-owned БД)
+- **systemd: самолечение владельца БД.** `ExecStartPre=-+/usr/bin/chown -R tggate:tggate /var/lib/tggate` — если root-скрипт оставил в каталоге данных root-owned файлы, панель при каждом старте сама возвращает владельца tggate (раньше падала с SQLITE_CANTOPEN в бесконечный auto-restart).
+- **update-panel.sh:** после pre-update снапшота БД — chown `db/-wal/-shm`; в конце обновления — рекурсивный `chown -R tggate:tggate /var/lib/tggate` (раньше только 3 файла, каталог не трогался).
+- **full-backup.sh и `sudo TGGATE` backup:** после root-sqlite3 readonly — chown `db/-wal/-shm` (root-CLI при отсутствии `-shm` создаёт их root-owned).
+- **db.js:** при SQLITE_CANTOPEN на старте — понятная ошибка в журнале с готовой командой исправления.
+
 ## [1.17.19] — 2026-12-25 (релиз панели v1.47.6)
 
 ### Исправлено

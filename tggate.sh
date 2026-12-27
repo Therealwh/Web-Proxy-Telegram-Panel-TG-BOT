@@ -252,6 +252,8 @@ do_backup() {
         sqlite3 -cmd ".timeout 10000" "file:${DATA_DIR}/tggate.db?mode=ro" ".backup '${dest}/tggate.db'" 2>/dev/null || true
     fi
     [[ -f "${dest}/tggate.db" ]] || cp -a "${DATA_DIR}/tggate.db" "${dest}/tggate.db" 2>/dev/null || true
+    # root-sqlite3 readonly мог создать root-owned -wal/-shm — возвращаем владельца
+    chown tggate:tggate "${DATA_DIR}/tggate.db" "${DATA_DIR}/tggate.db-wal" "${DATA_DIR}/tggate.db-shm" 2>/dev/null || true
     tar -czf "${BACKUP_DIR}/manual-${ts}.tar.gz" -C "${BACKUP_DIR}" "manual-${ts}"
     rm -rf "${dest}"
     ok "$(tr bk_ok "${BACKUP_DIR}/manual-${ts}.tar.gz")"

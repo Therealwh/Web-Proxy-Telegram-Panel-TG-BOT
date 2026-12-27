@@ -18,7 +18,19 @@ const logger = require('./utils/logger');
 fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
 
 /** @type {Database.Database} */
-const db = new Database(config.dbPath);
+let db;
+try {
+    db = new Database(config.dbPath);
+} catch (e) {
+    // Типичная причина на этом этапе — файлы/каталог БД принадлежат root, а
+    // панель работает от tggate → SQLITE_CANTOPEN и краш-луп (инцидент 26.12)
+    logger.error('Не удалось открыть БД — проверьте владельца файлов', {
+        path: config.dbPath,
+        error: e.message,
+        hint: 'ls -la /var/lib/tggate && chown -R tggate:tggate /var/lib/tggate && systemctl restart tggate-panel',
+    });
+    throw e;
+}
 
 // Прагмы для надёжности и производительности
 db.pragma('journal_mode = WAL');

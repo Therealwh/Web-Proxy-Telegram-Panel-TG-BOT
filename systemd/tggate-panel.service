@@ -14,6 +14,12 @@ Group=tggate
 WorkingDirectory=/opt/tggate/panel/backend
 ExecStart=/usr/bin/node server.js
 
+# Самолечение владельца каталога данных: root-скрипты (бэкапы/обновление/
+# диагностика) могут оставить в /var/lib/tggate root-owned файлы — тогда
+# панель (tggate) падает на старте с SQLITE_CANTOPEN и уходит в краш-луп
+# (инцидент 26.12). chown выполняется от root (+), ошибка старт не валит (-).
+ExecStartPre=-+/usr/bin/chown -R tggate:tggate /var/lib/tggate
+
 # Перезапуск при падении И при чистом выходе: canary self-heal завершает
 # процесс штатно (SIGTERM, exit 0) — systemd обязан поднять его обратно
 # (инцидент 22.11: с Restart=on-failure чистый выход оставил панель мёртвой

@@ -155,6 +155,9 @@ else
     systemctl stop tggate-panel 2>/dev/null || true
     cp -a "${DB_PATH}" "${BACKUP_PATH}/tggate.db" 2>/dev/null || true
 fi
+# root-sqlite3 readonly при отсутствии -wal/-shm создаёт их root-owned —
+# возвращаем владельца панели, иначе старт tggate упадёт с SQLITE_CANTOPEN (26.12)
+chown tggate:tggate "${DB_PATH}" "${DB_PATH}-wal" "${DB_PATH}-shm" 2>/dev/null || true
 
 # ---------------------------------------------------------------------------
 # 2. Получаем новую версию кода
@@ -346,8 +349,9 @@ info "Готово! Перезапускаю панель..."
 sed -i "s|^PANEL_VERSION=.*|PANEL_VERSION=\"${NEW_VERSION}\"|" /etc/tggate/install.env
 set_status 5 6 "Перезапуск панели..." running
 
-# Владелец базы: любые sqlite3-записи от root ломают доступ панели
-chown tggate:tggate "${DB_PATH}" "${DB_PATH}-wal" "${DB_PATH}-shm" 2>/dev/null || true
+# Владелец данных: root-скрипты (бэкапы/обновления) могли создать или
+# затронуть файлы в DATA_DIR — рекурсивно возвращаем владельца панели (инцидент 26.12)
+chown -R tggate:tggate "${DATA_DIR}" 2>/dev/null || true
 
 info "Готово! Перезапускаю панель..."
 systemctl restart tggate-panel
