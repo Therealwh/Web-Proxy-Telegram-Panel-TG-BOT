@@ -171,7 +171,10 @@ app.get('/install-beacon', (req, res) => {
     res.type('text').send('ok');
 });
 
-// JSON для бейджа «установки» в README (shields.io endpoint)
+// JSON для бейджа «установки» в README (shields.io endpoint).
+// Cache-Control с max-age ОБЯЗАТЕЛЕН: shields уважает его, а GitHub's camo
+// (прокси картинок) с таймаутом ~4 с — без кэша shields не успевает сходить
+// за свежим числом и camo отдаёт 504 → бейдж в README «битый» (27.12)
 app.get('/install-count.json', (req, res) => {
     let total = 0;
     try {
@@ -179,7 +182,7 @@ app.get('/install-count.json', (req, res) => {
         const st = row ? JSON.parse(row.value) : {};
         total = st.total || 0;
     } catch { /* счётчик недоступен — отдаём 0 */ }
-    res.set('Cache-Control', 'no-cache');
+    res.set('Cache-Control', 'public, max-age=300');
     res.json({ schemaVersion: 1, label: 'installations', message: String(total), color: 'blue' });
 });
 
