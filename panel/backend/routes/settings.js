@@ -30,7 +30,11 @@ const DEFAULTS = {
     web_domain: null,                    // отдельный домен Web Proxy (null = общий domain)
     mtproto_domain: null,                // отдельный домен MTProto (null = общий domain)
 
-    // 🔒 Безопасность: лимит попыток входа фиксируется в коде (routes/auth.js),
+    // 🔒 Безопасность
+    // Время жизни сессии админки (routes/auth.js): 10m | 30m | 60m | 15d | 30d.
+    // Сессия абсолютная: refresh не продлевает её — по истечении экран входа.
+    session_ttl: '30d',
+    // Лимит попыток входа фиксируется в коде (routes/auth.js),
     // а ip_whitelist требует доступа к sudoers — поэтому здесь не настраиваются.
 
     // 🔔 Уведомления
@@ -157,6 +161,10 @@ router.put('/', (req, res, next) => {
         };
         for (const dk of ['web_domain', 'mtproto_domain']) {
             if (data[dk] !== undefined) data[dk] = normalizeDomain(data[dk]);
+        }
+        // Время жизни сессии админки — только из белого списка (routes/auth.js)
+        if (data.session_ttl !== undefined && !['10m', '30m', '60m', '15d', '30d'].includes(String(data.session_ttl))) {
+            throw httpError(400, 'Некорректное время жизни сессии');
         }
         if (data.mask_domain !== undefined) {
             const before = getAll().mask_domain;

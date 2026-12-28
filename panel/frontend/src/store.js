@@ -3,21 +3,73 @@ import { create } from 'zustand';
 import { ACCENTS, DEFAULT_ACCENT, isAccent } from './accents';
 
 // --- Авторизация ---
+// Срок сессии (expiresAt приходит с сервера): по истечении — чистим токены и
+// выбрасываем на экран входа, даже если пользователь ничего не нажимал.
+const SESSION_EXP_KEY = 'tggate_session_exp';
+let sessionTimer = null;
+const MAX_TIMEOUT_MS = 2147483647; // предел setTimeout в браузере (~24.8 суток)
+
+// Просроченная с прошлого визита сессия — сбрасываем до создания стора
+(() => {
+    const exp = Number(sessionStorage.getItem(SESSION_EXP_KEY) || 0);
+    if (exp && exp <= Date.now()) {
+        sessionStorage.removeItem('tggate_token');
+        sessionStorage.removeItem('tggate_login');
+        sessionStorage.removeItem(SESSION_EXP_KEY);
+    }
+})();
+
+function goLogin() {
+    if (window.location.hash !== '#/login') window.location.hash = '#/login';
+}
+
+/** Планирует автовыход на момент expiresAt (мс). Длинные сроки — перепланирует. */
+function scheduleSessionExpiry(expiresAtMs) {
+    if (sessionTimer) { clearTimeout(sessionTimer); sessionTimer = null; }
+    if (!expiresAtMs || !Number.isFinite(expiresAtMs)) return;
+    const tick = () => {
+        const left = expiresAtMs - Date.now();
+        if (left <= 0) {
+            sessionTimer = null;
+            useAuthStore.getState().clearAuth();
+            goLogin();
+            return;
+        }
+        sessionTimer = setTimeout(tick, Math.min(left, MAX_TIMEOUT_MS));
+    };
+    tick();
+}
+
 export const useAuthStore = create((set) => ({
     accessToken: sessionStorage.getItem('tggate_token') || null,
     login: sessionStorage.getItem('tggate_login') || null,
 
-    setAuth: (accessToken, login) => {
+    setAuth: (accessToken, login, expiresAt) => {
         sessionStorage.setItem('tggate_token', accessToken);
         sessionStorage.setItem('tggate_login', login);
+        const expMs = expiresAt ? new Date(expiresAt).getTime() : null;
+        if (expMs && Number.isFinite(expMs)) {
+            sessionStorage.setItem(SESSION_EXP_KEY, String(expMs));
+            scheduleSessionExpiry(expMs);
+        } else {
+            sessionStorage.removeItem(SESSION_EXP_KEY);
+        }
         set({ accessToken, login });
     },
     clearAuth: () => {
         sessionStorage.removeItem('tggate_token');
         sessionStorage.removeItem('tggate_login');
+        sessionStorage.removeItem(SESSION_EXP_KEY);
+        if (sessionTimer) { clearTimeout(sessionTimer); sessionTimer = null; }
         set({ accessToken: null, login: null });
     },
 }));
+
+// Таймер автовыхода восстанавливаем после перезагрузки страницы
+(() => {
+    const exp = Number(sessionStorage.getItem(SESSION_EXP_KEY) || 0);
+    if (exp > Date.now()) scheduleSessionExpiry(exp);
+})();
 
 // --- Тема оформления ---
 const savedTheme = localStorage.getItem('tggate_theme') || 'dark';

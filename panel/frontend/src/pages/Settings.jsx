@@ -7,7 +7,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Save,
     Globe, Bell, RefreshCcw, Palette, Database, ScrollText, Satellite, Radar,
-    Search, Check, Loader2, AlertCircle, SlidersHorizontal, GitBranch, Users,
+    Search, Check, Loader2, AlertCircle, SlidersHorizontal, GitBranch, Users, ShieldCheck,
 } from 'lucide-react';
 import { get, post, put } from '../api';
 import { toast, useThemeStore } from '../store';
@@ -27,6 +27,14 @@ const CATEGORIES = (t) => [
             { key: 'mtproto_enabled', label: t('settings.fMtprotoOn'), type: 'toggle' },
             { key: 'web_domain', label: t('settings.fWebDomain'), hint: t('settings.fWebDomainHint') },
             { key: 'mtproto_domain', label: t('settings.fMtprotoDomain'), hint: t('settings.fMtprotoDomainHint') },
+        ],
+    },
+    {
+        id: 'security', Icon: ShieldCheck, title: t('settings.catSecurity'),
+        fields: [
+            { key: 'session_ttl', label: t('settings.fSessionTtl'), hint: t('settings.fSessionTtlHint'), type: 'select',
+              options: [['10m', t('settings.sess10m')], ['30m', t('settings.sess30m')], ['60m', t('settings.sess60m')],
+                        ['15d', t('settings.sess15d')], ['30d', t('settings.sess30d')]] },
         ],
     },
     {

@@ -28,7 +28,7 @@ export default function Login() {
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.error || t('login.failed', { status: res.status }));
-            setAuth(data.accessToken, data.login);
+            setAuth(data.accessToken, data.login, data.expiresAt);
             toast.success(t('login.welcome'));
             navigate('/');
         } catch (err) {

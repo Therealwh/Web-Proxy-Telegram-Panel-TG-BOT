@@ -53,7 +53,7 @@ export async function api(path, options = {}) {
     if (response.status === 401 && accessToken) {
         const refresh = await refreshSession();
         if (refresh.ok) {
-            setAuth(refresh.data.accessToken, refresh.data.login);
+            setAuth(refresh.data.accessToken, refresh.data.login, refresh.data.expiresAt);
             response = await doFetch(refresh.data.accessToken);
         } else {
             clearAuth();
